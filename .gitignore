@@ -64,3 +64,6 @@ fastlane/test_output
 # Claude Code (doar local)
 CLAUDE.md
 .claude/
+
+# macOS
+.DS_Store
