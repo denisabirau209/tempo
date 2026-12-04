@@ -2,24 +2,44 @@ import Foundation
 import Observation
 import SwiftData
 
-/// Turns events (activation, sleep, wake) into persisted sessions.
+/// Turns events (activation, pause, resume) into persisted sessions.
 @Observable
 final class Tracker {
     private(set) var current: Session?
 
     @ObservationIgnored private let clock: AppClock
     @ObservationIgnored private let context: ModelContext
-    @ObservationIgnored private var isAsleep = false
+    @ObservationIgnored private let ignoredBundleIDs: Set<String>
+    @ObservationIgnored private var pauses: Set<PauseReason> = []
+    /// The most recently activated work app, even if it was activated during a pause.
+    @ObservationIgnored private var lastActivated: ActiveApp?
 
-    init(clock: AppClock, context: ModelContext) {
+    init(clock: AppClock, context: ModelContext,
+         ignoredBundleIDs: Set<String> = IgnoredApps.bundleIDs) {
         self.clock = clock
         self.context = context
+        self.ignoredBundleIDs = ignoredBundleIDs
         closeUnfinishedSessions()
     }
 
+    var isPaused: Bool { !pauses.isEmpty }
+
+    func isIgnored(_ app: ActiveApp) -> Bool {
+        ignoredBundleIDs.contains(app.bundleID)
+    }
+
     func appActivated(_ app: ActiveApp) {
-        // Ignore activations between sleep and wake, otherwise sleep time would count.
-        guard !isAsleep else { return }
+        if !isIgnored(app) {
+            lastActivated = app
+        }
+        // Ignore activations during a pause, otherwise the pause would count.
+        guard !isPaused else { return }
+        // A system process: the previous app's session ends, and no new one starts.
+        guard !isIgnored(app) else {
+            closeCurrent()
+            save()
+            return
+        }
         // Same app: the current session continues.
         guard current?.bundleID != app.bundleID else { return }
 
@@ -30,16 +50,25 @@ final class Tracker {
         save()
     }
 
-    func willSleep() {
-        isAsleep = true
+    func pause(_ reason: PauseReason) {
+        pauses.insert(reason)
         closeCurrent()
         save()
     }
 
-    func didWake(activeApp: ActiveApp?) {
-        isAsleep = false
-        if let activeApp {
-            appActivated(activeApp)
+    /// `activeApp` is the frontmost app at resume time, if known.
+    func resume(_ reason: PauseReason, activeApp: ActiveApp?) {
+        pauses.remove(reason)
+        if reason.endsScreenPauses {
+            pauses.subtract(PauseReason.screenPauses)
+        }
+        guard !isPaused else { return }
+
+        // Right after unlocking, the frontmost app can still be the lock screen;
+        // then the last work app activated is the better guess.
+        let candidates = [activeApp, lastActivated].compactMap { $0 }
+        if let app = candidates.first(where: { !isIgnored($0) }) {
+            appActivated(app)
         }
     }
 
@@ -83,7 +112,7 @@ final class Tracker {
         do {
             return try context.fetch(descriptor)
         } catch {
-            print("[Tempo] Eroare la citirea sesiunilor: \(error)")
+            print("[Tempo] Failed to read sessions: \(error)")
             return []
         }
     }
@@ -92,7 +121,7 @@ final class Tracker {
         do {
             try context.save()
         } catch {
-            print("[Tempo] Eroare la salvare: \(error)")
+            print("[Tempo] Failed to save: \(error)")
         }
     }
 }

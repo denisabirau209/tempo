@@ -58,10 +58,10 @@ struct TrackerTests {
     @Test func sleepTimeIsNotCounted() {
         tracker.appActivated(Apps.clion)
         clock.now = time(12)
-        tracker.willSleep()
+        tracker.pause(.systemSleep)
         #expect(tracker.current == nil)
         clock.now = time(13)
-        tracker.didWake(activeApp: Apps.clion)
+        tracker.resume(.systemSleep, activeApp: Apps.clion)
         clock.now = time(13, 30)
 
         // 10:00–12:00 and 13:00–13:30, without the hour of sleep.
@@ -72,24 +72,136 @@ struct TrackerTests {
     @Test func activationDuringSleepIsIgnored() {
         tracker.appActivated(Apps.clion)
         clock.now = time(12)
-        tracker.willSleep()
+        tracker.pause(.systemSleep)
         clock.now = time(12, 10)
         tracker.appActivated(Apps.figma)
         clock.now = time(13)
-        tracker.didWake(activeApp: Apps.clion)
+        tracker.resume(.systemSleep, activeApp: Apps.clion)
 
         #expect(totals().map(\.appName) == ["CLion"])
         #expect(totals().map(\.duration) == [.seconds(2 * 3600)])
     }
 
-    @Test func wakeWithoutActiveAppStartsNothing() {
-        tracker.willSleep()
-        tracker.didWake(activeApp: nil)
+    @Test func wakeWithoutAnyKnownAppStartsNothing() {
+        tracker.pause(.systemSleep)
+        tracker.resume(.systemSleep, activeApp: nil)
         #expect(tracker.current == nil)
 
         // Tracking still works afterwards.
         tracker.appActivated(Apps.figma)
         #expect(tracker.current?.appName == "Figma")
+    }
+
+    @Test func lockedScreenTimeIsNotCounted() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(12)
+        tracker.pause(.screenLocked)
+        clock.now = time(12, 40)
+        tracker.resume(.screenLocked, activeApp: Apps.clion)
+        clock.now = time(13)
+
+        // 10:00–12:00 and 12:40–13:00, without the 40 locked minutes.
+        #expect(totals().map(\.duration) == [.seconds(2 * 3600 + 20 * 60)])
+    }
+
+    @Test func overlappingPausesResumeOnlyWhenAllEnd() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(12)
+        tracker.pause(.screensaver)
+        tracker.pause(.displaySleep)
+        clock.now = time(12, 30)
+        // The display wakes, but the screensaver is still running.
+        tracker.resume(.displaySleep, activeApp: Apps.clion)
+        #expect(tracker.current == nil)
+        clock.now = time(12, 40)
+        tracker.resume(.screensaver, activeApp: Apps.clion)
+        #expect(tracker.current?.start == time(12, 40))
+    }
+
+    @Test func unlockEndsScreenPausesWhoseEndWasMissed() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(12)
+        tracker.pause(.screensaver)
+        tracker.pause(.screenLocked)
+        clock.now = time(12, 40)
+        // Only the unlock arrives; the user is clearly back.
+        tracker.resume(.screenLocked, activeApp: Apps.figma)
+        #expect(tracker.current?.appName == "Figma")
+        #expect(tracker.current?.start == time(12, 40))
+    }
+
+    @Test func unlockDoesNotEndSystemSleep() {
+        tracker.appActivated(Apps.clion)
+        tracker.pause(.systemSleep)
+        tracker.pause(.screenLocked)
+        tracker.resume(.screenLocked, activeApp: Apps.clion)
+        #expect(tracker.isPaused)
+        #expect(tracker.current == nil)
+    }
+
+    @Test func resumeFallsBackToAppActivatedDuringPause() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(12)
+        tracker.pause(.screenLocked)
+        // The app is reactivated just before the unlock notification arrives,
+        // and macOS can't tell us the frontmost app at that moment.
+        tracker.appActivated(Apps.figma)
+        clock.now = time(12, 40)
+        tracker.resume(.screenLocked, activeApp: nil)
+        #expect(tracker.current?.appName == "Figma")
+        #expect(tracker.current?.start == time(12, 40))
+    }
+
+    @Test func ignoredProcessBetweenTwoApps() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(10, 30)
+        tracker.appActivated(Apps.notificationCentre)
+        clock.now = time(10, 35)
+        tracker.appActivated(Apps.figma)
+        clock.now = time(11)
+
+        // CLion stops at 10:30 instead of stretching over Notification Centre.
+        #expect(totals() == [
+            AppTotal(bundleID: Apps.clion.bundleID, appName: "CLion", duration: .seconds(30 * 60)),
+            AppTotal(bundleID: Apps.figma.bundleID, appName: "Figma", duration: .seconds(25 * 60)),
+        ])
+        #expect(allSessions().allSatisfy { $0.bundleID != Apps.notificationCentre.bundleID })
+    }
+
+    @Test func returningAfterIgnoredProcessStartsNewSession() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(10, 30)
+        tracker.appActivated(Apps.notificationCentre)
+        clock.now = time(10, 35)
+        tracker.appActivated(Apps.clion)
+
+        #expect(allSessions().count == 2)
+        #expect(totals().map(\.duration) == [.seconds(30 * 60)])
+    }
+
+    @Test func unlockSkipsLoginWindowAndUsesLastWorkApp() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(12)
+        tracker.pause(.screenLocked)
+        tracker.appActivated(Apps.loginWindow)
+        clock.now = time(12, 40)
+        tracker.resume(.screenLocked, activeApp: Apps.loginWindow)
+
+        #expect(tracker.current?.appName == "CLion")
+        #expect(tracker.current?.start == time(12, 40))
+    }
+
+    @Test func tempoItselfIsIgnored() {
+        let tempo = ActiveApp(name: "Tempo", bundleID: "com.denisabirau.Tempo")
+        #expect(IgnoredApps.bundleIDs.contains(tempo.bundleID))
+        #expect(IgnoredApps.bundleIDs.isSuperset(of: [
+            "com.apple.loginwindow", "com.apple.notificationcenterui",
+            "com.apple.UserNotificationCenter",
+        ]))
+
+        tracker.appActivated(tempo)
+        #expect(tracker.current == nil)
+        #expect(allSessions().isEmpty)
     }
 
     @Test func currentSessionIsIncluded() {

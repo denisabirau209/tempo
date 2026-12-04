@@ -13,32 +13,44 @@ struct AppWatcherTests {
     }
 
     @Test func forwardsNotificationsOnlyWhileRunning() {
-        let watcher = AppWatcher(center: center)
+        let distributed = NotificationCenter()
+        let watcher = AppWatcher(workspaceCenter: center, distributedCenter: distributed)
         var activated: [ActiveApp] = []
-        var sleeps = 0
-        var wakes = 0
+        var events: [String] = []
         watcher.onActivate = { activated.append($0) }
-        watcher.onSleep = { sleeps += 1 }
-        watcher.onWake = { _ in wakes += 1 }
+        watcher.onPause = { events.append("pause \($0)") }
+        watcher.onResume = { reason, _ in events.append("resume \(reason)") }
 
         func postAll() {
             center.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
                         userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.current])
             center.post(name: NSWorkspace.willSleepNotification, object: nil)
             center.post(name: NSWorkspace.didWakeNotification, object: nil)
+            center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+            center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+            center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+            center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+            distributed.post(name: AppWatcher.screenLocked, object: nil)
+            distributed.post(name: AppWatcher.screenUnlocked, object: nil)
+            distributed.post(name: AppWatcher.screensaverStarted, object: nil)
+            distributed.post(name: AppWatcher.screensaverStopped, object: nil)
         }
 
         watcher.start()
         watcher.start() // must not duplicate notifications
         postAll()
         #expect(activated == [ActiveApp(.current)])
-        #expect(sleeps == 1)
-        #expect(wakes == 1)
+        #expect(events == [
+            "pause systemSleep", "resume systemSleep",
+            "pause displaySleep", "resume displaySleep",
+            "pause sessionInactive", "resume sessionInactive",
+            "pause screenLocked", "resume screenLocked",
+            "pause screensaver", "resume screensaver",
+        ])
 
         watcher.stop()
         postAll()
         #expect(activated.count == 1)
-        #expect(sleeps == 1)
-        #expect(wakes == 1)
+        #expect(events.count == 10)
     }
 }

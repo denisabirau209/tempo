@@ -38,18 +38,21 @@ struct TodayMenu: View {
     let controller: AppController
 
     var body: some View {
-        let totals = controller.todayTotals()
+        let summary = controller.todaySummary()
 
-        Text("Azi")
+        Text("Today: \(summary.total.shortText)")
         Divider()
-        if totals.isEmpty {
-            Text("Nimic încă")
+        if summary.shown.isEmpty {
+            Text("Nothing yet")
         }
-        ForEach(totals) { total in
+        ForEach(summary.shown) { total in
             Text("\(total.appName): \(total.duration.shortText)")
         }
+        if summary.moreCount > 0 {
+            Text("+\(summary.moreCount) more")
+        }
         Divider()
-        Button("Închide Tempo") {
+        Button("Quit Tempo") {
             NSApplication.shared.terminate(nil)
         }
         .keyboardShortcut("q")

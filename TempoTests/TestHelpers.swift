@@ -18,4 +18,7 @@ func time(_ hour: Int, _ minute: Int = 0, day: Int = 1) -> Date {
 enum Apps {
     static let clion = ActiveApp(name: "CLion", bundleID: "com.jetbrains.CLion")
     static let figma = ActiveApp(name: "Figma", bundleID: "com.figma.Desktop")
+    static let loginWindow = ActiveApp(name: "loginwindow", bundleID: "com.apple.loginwindow")
+    static let notificationCentre = ActiveApp(
+        name: "Notification Centre", bundleID: "com.apple.notificationcenterui")
 }
