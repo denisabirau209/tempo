@@ -22,13 +22,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let controller = AppController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Don't track real apps while running tests.
-        guard !AppController.isRunningTests else { return }
-        controller.start()
+        switch controller.role {
+        case .tracking:
+            controller.start()
+        case .developerTool:
+            break // unit tests or Xcode Previews: don't track real apps
+        case .duplicate:
+            print("[Tempo] Another copy of Tempo is already running. Quit it first; this copy will quit now.")
+            NSApplication.shared.terminate(nil)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        guard !AppController.isRunningTests else { return }
+        guard controller.role == .tracking else { return }
         controller.stop()
     }
 }

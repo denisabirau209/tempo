@@ -247,4 +247,75 @@ struct TrackerTests {
         #expect(totals().map(\.duration) == [.seconds(40 * 60)])
         #expect(tracker.sessions(since: time(0, day: 2)).count == 1)
     }
+
+    // MARK: - Saving progress and recovering after a forced quit
+
+    @Test func heartbeatSavesProgressToTheDatabase() throws {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(10, 4)
+        tracker.heartbeat()
+
+        // A fresh context only sees what was actually saved.
+        let saved = try ModelContext(container).fetch(FetchDescriptor<Session>())
+        #expect(saved.count == 1)
+        #expect(saved.first?.lastSeen == time(10, 4))
+        #expect(saved.first?.end == nil)
+    }
+
+    @Test func sessionIsSavedAsSoonAsItStarts() throws {
+        tracker.appActivated(Apps.clion)
+        let saved = try ModelContext(container).fetch(FetchDescriptor<Session>())
+        #expect(saved.map(\.appName) == ["CLion"])
+    }
+
+    @Test func timeWhileTempoWasStoppedIsNotCounted() {
+        tracker.appActivated(Apps.clion)
+        clock.now = time(10, 4)
+        tracker.heartbeat()
+
+        // Killed at about 10:04, relaunched at 10:30 with CLion still in front.
+        clock.now = time(10, 30)
+        let relaunched = restartedTracker()
+        relaunched.appActivated(Apps.clion)
+        clock.now = time(10, 40)
+
+        // 10:00–10:04 and 10:30–10:40; the 26 minutes in between don't count.
+        #expect(totals(of: relaunched).map(\.duration) == [.seconds(14 * 60)])
+    }
+
+    @Test func recoveryLeavesFinishedSessionsAlone() {
+        tracker.appActivated(Apps.figma)
+        clock.now = time(10, 20)
+        tracker.appActivated(Apps.clion)
+        clock.now = time(10, 25)
+        tracker.heartbeat()
+
+        clock.now = time(12)
+        let totalsAfterRestart = totals(of: restartedTracker())
+        #expect(totalsAfterRestart.map(\.appName) == ["Figma", "CLion"])
+        #expect(totalsAfterRestart.map(\.duration) == [.seconds(20 * 60), .seconds(5 * 60)])
+    }
+
+    @Test func recoveryWorksWithDatabaseOnDisk() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "TempoDiskTest-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let configuration = ModelConfiguration(url: folder.appending(path: "Test.store"))
+
+        do {
+            let firstRun = try ModelContainer(for: Session.self, configurations: configuration)
+            let firstTracker = Tracker(clock: clock, context: ModelContext(firstRun))
+            firstTracker.appActivated(Apps.clion)
+            clock.now = time(10, 4)
+            firstTracker.heartbeat()
+            // No stop(): the first run is "killed" here.
+        }
+
+        clock.now = time(10, 30)
+        let secondRun = try ModelContainer(for: Session.self, configurations: configuration)
+        let secondTracker = Tracker(clock: clock, context: ModelContext(secondRun))
+        let sessions = secondTracker.sessions(since: .distantPast)
+        #expect(sessions.count == 1)
+        #expect(sessions.first?.end == time(10, 4))
+    }
 }

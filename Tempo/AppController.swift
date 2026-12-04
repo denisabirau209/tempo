@@ -5,18 +5,33 @@ import SwiftData
 /// Wires the pieces together: AppWatcher → Tracker, plus a refresh timer.
 @Observable
 final class AppController {
+    enum Role: Equatable {
+        /// The one copy that tracks apps and saves to the real database.
+        case tracking
+        /// Launched by Xcode for unit tests or Previews: an in-memory database, no tracking.
+        case developerTool
+        /// Another copy of Tempo is already tracking: this one must quit.
+        case duplicate
+    }
+
     let tracker: Tracker
+    let role: Role
     /// Changes periodically so the menu recomputes the totals.
     private(set) var lastRefresh: Date
 
     @ObservationIgnored private let clock: AppClock
     @ObservationIgnored private let watcher = AppWatcher()
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private let lock: SingleInstanceLock?
 
     init(clock: AppClock = SystemClock()) {
         self.clock = clock
+        (role, lock) = Self.claimRole()
         do {
-            let container = try SessionDatabase.makeContainer(inMemory: Self.isRunningTests)
+            // Only the tracking copy opens the real database. The lock is taken
+            // first, because opening the database also closes sessions left open
+            // by an earlier run, and those must not belong to a copy still running.
+            let container = try SessionDatabase.makeContainer(inMemory: role != .tracking)
             self.tracker = Tracker(clock: clock, context: ModelContext(container))
         } catch {
             // Without a database, Tempo would seem to work but lose everything.
@@ -25,9 +40,17 @@ final class AppController {
         self.lastRefresh = clock.now
     }
 
-    /// True when the app is launched only as a host for unit tests.
-    static var isRunningTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    private static func claimRole() -> (Role, SingleInstanceLock?) {
+        guard LaunchMode.current == .app else { return (.developerTool, nil) }
+        do {
+            return (.tracking, try SingleInstanceLock(url: SingleInstanceLock.defaultURL))
+        } catch SingleInstanceLock.LockError.alreadyLocked {
+            return (.duplicate, nil)
+        } catch {
+            // The lock only guards against a rare mistake; don't stop tracking over it.
+            print("[Tempo] Could not create the single-instance lock: \(error)")
+            return (.tracking, nil)
+        }
     }
 
     func start() {
