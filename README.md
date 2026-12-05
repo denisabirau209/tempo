@@ -1,8 +1,10 @@
 # Tempo
 
+[![CI](https://github.com/denisabirau209/tempo/actions/workflows/ci.yml/badge.svg)](https://github.com/denisabirau209/tempo/actions/workflows/ci.yml)
+
 A native macOS app that automatically records how long you spend in each app and shows where your time goes, by category.
 
-> 🚧 **Work in progress.** The project is at an early stage: the tracking logic is in development and the final interface is being designed in Figma.
+> 🚧 **Work in progress.** The tracking logic works and is covered by tests; the final interface is being designed in Figma.
 
 ## What it does
 
@@ -19,9 +21,9 @@ Planned features:
 
 ## Status / Roadmap
 
-- [ ] App activity tracking (core logic)
-- [ ] Daily totals per app
-- [ ] Local persistence (SwiftData)
+- [x] App activity tracking (core logic)
+- [x] Daily totals per app
+- [x] Local persistence (SwiftData)
 - [ ] Notch interface
 - [ ] Menu bar fallback
 - [ ] Categories and idle detection

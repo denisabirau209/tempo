@@ -1,0 +1,66 @@
+# Builds Tempo and runs the unit tests (TempoTests) on every push and pull request to main.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# The workflow only needs to read the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    # Newest stable macOS runner (Apple Silicon). macos-latest would move to a new macOS on its own.
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Select the newest stable Xcode
+        run: |
+          # Stable Xcodes are named like Xcode_26.6.app; betas and release candidates have extra words.
+          xcode=$(ls -d /Applications/Xcode_*.app \
+            | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' \
+            | sort -V \
+            | tail -n 1)
+          if [ -z "$xcode" ]; then
+            echo "::error::No stable Xcode found on the runner"
+            exit 1
+          fi
+          sudo xcode-select --switch "$xcode"
+          xcodebuild -version
+
+      - name: Build and run the tests
+        run: |
+          # Without pipefail, a failing xcodebuild piped into xcbeautify would not fail the job.
+          set -o pipefail
+          # CODE_SIGNING_ALLOWED=NO: there is no signing certificate in CI.
+          # -skip-testing: the UI tests launch the whole app and are not used yet.
+          xcodebuild test \
+            -project Tempo.xcodeproj \
+            -scheme Tempo \
+            -destination 'platform=macOS' \
+            -skip-testing:TempoUITests \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+
+      - name: Upload the test results
+        # Only when something failed: the .xcresult file opens in Xcode with every test and its error.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: TestResults
+          path: TestResults.xcresult
+          retention-days: 7
