@@ -18,27 +18,6 @@ struct TempoApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    let controller = AppController()
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        switch controller.role {
-        case .tracking:
-            controller.start()
-        case .developerTool:
-            break // unit tests or Xcode Previews: don't track real apps
-        case .duplicate:
-            print("[Tempo] Another copy of Tempo is already running. Quit it first; this copy will quit now.")
-            NSApplication.shared.terminate(nil)
-        }
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        guard controller.role == .tracking else { return }
-        controller.stop()
-    }
-}
-
 /// Temporary UI, until the Figma design is ready.
 struct TodayMenu: View {
     let controller: AppController
