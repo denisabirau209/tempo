@@ -3,7 +3,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Tracking; the menu bar menu reads its tracker through this too.
     let controller = AppController()
-    let notch = NotchController(debugOutline: true)
+    let notch = NotchController(debugOutline: false)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         switch controller.role {

@@ -97,6 +97,67 @@ struct StatsCalculatorTests {
 
     @Test func emptyDay() {
         let summary = stats.summary(of: [])
-        #expect(summary == DaySummary(total: .zero, shown: [], moreCount: 0))
+        #expect(summary == DaySummary(total: .zero, shown: [], moreCount: 0, categories: []))
+    }
+
+    // MARK: - Categories
+
+    private func app(_ bundleID: String, _ name: String, minutes: Int) -> AppTotal {
+        AppTotal(bundleID: bundleID, appName: name, duration: .seconds(minutes * 60))
+    }
+
+    @Test func categoryTotalsAddUpAndSortDescending() {
+        let totals = [
+            app("com.jetbrains.CLion", "CLion", minutes: 110),
+            app("com.figma.Desktop", "Figma", minutes: 65),
+            app("com.jetbrains.pycharm", "PyCharm", minutes: 20),
+            app("com.apple.Safari", "Safari", minutes: 12),
+            app("com.apple.Notes", "Notes", minutes: 8),
+        ]
+        let categories = stats.categoryTotals(of: totals, rules: CategoryRules.defaults)
+        #expect(categories == [
+            CategoryTotal(category: .university, duration: .seconds(130 * 60)),
+            CategoryTotal(category: .design, duration: .seconds(65 * 60)),
+            CategoryTotal(category: .uncategorized, duration: .seconds(20 * 60)),
+        ])
+        #expect(categories.map { "\($0.category.name) \($0.duration.shortText)" }
+            .joined(separator: " · ") == "University 2h 10m · Design 1h 5m · Uncategorized 20m")
+    }
+
+    @Test func withoutRulesEverythingIsUncategorized() {
+        let totals = [app("com.jetbrains.CLion", "CLion", minutes: 30), app("com.figma.Desktop", "Figma", minutes: 10)]
+        #expect(stats.categoryTotals(of: totals, rules: [:]) == [
+            CategoryTotal(category: .uncategorized, duration: .seconds(40 * 60)),
+        ])
+    }
+
+    @Test func equalCategoriesKeepTheirDeclaredOrder() {
+        let rules: [String: AppCategory] = ["a": .personal, "b": .design]
+        let totals = [app("a", "A", minutes: 10), app("b", "B", minutes: 10)]
+        #expect(stats.categoryTotals(of: totals, rules: rules).map(\.category) == [.design, .personal])
+    }
+
+    @Test func summaryHidesCategoriesUnderAMinuteButCountsThem() {
+        let totals = [
+            app("com.jetbrains.CLion", "CLion", minutes: 30),
+            AppTotal(bundleID: "com.figma.Desktop", appName: "Figma", duration: .seconds(40)),
+        ]
+        let summary = stats.summary(of: totals, rules: CategoryRules.defaults)
+        #expect(summary.categories.map(\.category) == [.university])
+        #expect(summary.total == .seconds(30 * 60 + 40))
+    }
+
+    @Test func categoriesOfAWholeDayFromSessions() {
+        let sessions = [
+            session(Apps.clion, time(9), time(11)),
+            session(Apps.figma, time(11), time(12)),
+            session(ActiveApp(name: "Safari", bundleID: "com.apple.Safari"), time(12), nil),
+        ]
+        let totals = stats.totalsToday(sessions: sessions, now: time(12, 30))
+        #expect(stats.summary(of: totals, rules: CategoryRules.defaults).categories == [
+            CategoryTotal(category: .university, duration: .seconds(2 * 3600)),
+            CategoryTotal(category: .design, duration: .seconds(3600)),
+            CategoryTotal(category: .uncategorized, duration: .seconds(30 * 60)),
+        ])
     }
 }

@@ -6,13 +6,14 @@ import Testing
 @MainActor
 struct TrackerTests {
     let clock = FakeClock(time(10))
+    let idle = FakeIdleTime()
     let container: ModelContainer
     let tracker: Tracker
     let stats = StatsCalculator(calendar: testCalendar)
 
     init() throws {
         container = try SessionDatabase.makeContainer(inMemory: true)
-        tracker = Tracker(clock: clock, context: ModelContext(container))
+        tracker = Tracker(clock: clock, context: ModelContext(container), idleSource: idle)
     }
 
     private func totals() -> [AppTotal] {
@@ -30,7 +31,13 @@ struct TrackerTests {
 
     /// "Restarts" Tempo: a new Tracker on top of the same database.
     private func restartedTracker() -> Tracker {
-        Tracker(clock: clock, context: ModelContext(container))
+        Tracker(clock: clock, context: ModelContext(container), idleSource: idle)
+    }
+
+    /// Moves the clock to `moment`, with the last input `idleMinutes` before it.
+    private func at(_ moment: Date, idleFor idleMinutes: Double = 0) {
+        clock.now = moment
+        idle.secondsSinceLastInput = idleMinutes * 60
     }
 
     @Test func clionThenFigma() {
@@ -317,5 +324,96 @@ struct TrackerTests {
         let sessions = secondTracker.sessions(since: .distantPast)
         #expect(sessions.count == 1)
         #expect(sessions.first?.end == time(10, 4))
+    }
+
+    // MARK: - Idle pause
+
+    @Test func tenIdleMinutesCountOnlyUntilTheLastInput() {
+        tracker.appActivated(Apps.clion)
+        at(time(10, 20))
+        #expect(tracker.checkIdle(activeApp: Apps.clion) == nil)
+
+        // The last input was at 10:20; at 10:30 that is 10 idle minutes.
+        at(time(10, 30), idleFor: 10)
+        #expect(tracker.checkIdle(activeApp: Apps.clion) == .wentIdle(lastInput: time(10, 20)))
+        #expect(tracker.isIdle)
+        #expect(tracker.current == nil)
+
+        // Still away at 10:50: nothing changes, and the time doesn't count.
+        at(time(10, 50), idleFor: 30)
+        #expect(tracker.checkIdle(activeApp: Apps.clion) == nil)
+        #expect(totals().map(\.duration) == [.seconds(20 * 60)])
+    }
+
+    @Test func comingBackStartsANewSessionWithTheActiveApp() {
+        tracker.appActivated(Apps.clion)
+        at(time(10, 30), idleFor: 10)
+        tracker.checkIdle(activeApp: Apps.clion)
+
+        // Back at 10:45, now in Figma.
+        at(time(10, 45), idleFor: 0.05)
+        #expect(tracker.checkIdle(activeApp: Apps.figma) == .cameBack)
+        #expect(!tracker.isIdle)
+        #expect(tracker.current?.appName == "Figma")
+        #expect(tracker.current?.start == time(10, 45))
+
+        at(time(11))
+        #expect(totals() == [
+            AppTotal(bundleID: Apps.clion.bundleID, appName: "CLion", duration: .seconds(20 * 60)),
+            AppTotal(bundleID: Apps.figma.bundleID, appName: "Figma", duration: .seconds(15 * 60)),
+        ])
+    }
+
+    @Test func shortBreaksAreNotIdle() {
+        tracker.appActivated(Apps.clion)
+        at(time(10, 10), idleFor: 4.9)
+        #expect(tracker.checkIdle(activeApp: Apps.clion) == nil)
+        #expect(tracker.current?.start == time(10))
+    }
+
+    @Test func idleThresholdCanBeChanged() {
+        tracker.idleThreshold = 60
+        tracker.appActivated(Apps.clion)
+        at(time(10, 10), idleFor: 1)
+        #expect(tracker.checkIdle(activeApp: Apps.clion) == .wentIdle(lastInput: time(10, 9)))
+    }
+
+    @Test func idleSessionNeverEndsBeforeItStarted() {
+        // Last input at 10:00; at 10:03 an app comes to the front on its own.
+        tracker.appActivated(Apps.clion)
+        at(time(10, 3), idleFor: 3)
+        tracker.appActivated(Apps.figma)
+        at(time(10, 5), idleFor: 5)
+        tracker.checkIdle(activeApp: Apps.figma)
+
+        let figma = allSessions().first { $0.appName == "Figma" }
+        #expect(figma?.end == time(10, 3))
+    }
+
+    @Test func unlockingEndsTheIdlePauseToo() {
+        tracker.appActivated(Apps.clion)
+        at(time(12))
+        tracker.pause(.screenLocked)
+        at(time(12, 5), idleFor: 5)
+        tracker.checkIdle(activeApp: Apps.loginWindow)
+        #expect(tracker.isIdle)
+
+        at(time(12, 40))
+        tracker.resume(.screenLocked, activeApp: Apps.clion)
+        #expect(!tracker.isIdle)
+        #expect(tracker.current?.start == time(12, 40))
+    }
+
+    @Test func sleepDuringIdleStillNeedsInputToResume() {
+        tracker.appActivated(Apps.clion)
+        at(time(10, 30), idleFor: 10)
+        tracker.checkIdle(activeApp: Apps.clion)
+        tracker.pause(.systemSleep)
+        at(time(11), idleFor: 40)
+        tracker.resume(.systemSleep, activeApp: Apps.clion)
+
+        // Woken without anyone touching the Mac: still idle.
+        #expect(tracker.isIdle)
+        #expect(tracker.current == nil)
     }
 }

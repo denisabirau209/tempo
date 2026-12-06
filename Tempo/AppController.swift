@@ -14,7 +14,12 @@ final class AppController {
         case duplicate
     }
 
+    /// Idle time before tracking pauses, unless the user default
+    /// `idleThresholdSeconds` says otherwise (Settings will write it later).
+    static let defaultIdleThreshold: TimeInterval = 5 * 60
+
     let tracker: Tracker
+    let rules: CategoryRules
     let role: Role
     /// Changes periodically so the menu recomputes the totals.
     private(set) var lastRefresh: Date
@@ -22,6 +27,7 @@ final class AppController {
     @ObservationIgnored private let clock: AppClock
     @ObservationIgnored private let watcher = AppWatcher()
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var idleTimer: Timer?
     @ObservationIgnored private let lock: SingleInstanceLock?
 
     init(clock: AppClock = SystemClock()) {
@@ -32,12 +38,24 @@ final class AppController {
             // first, because opening the database also closes sessions left open
             // by an earlier run, and those must not belong to a copy still running.
             let container = try SessionDatabase.makeContainer(inMemory: role != .tracking)
-            self.tracker = Tracker(clock: clock, context: ModelContext(container))
+            let context = ModelContext(container)
+            self.tracker = Tracker(
+                clock: clock, context: context,
+                idleSource: SystemIdleTimeSource(),
+                idleThreshold: Self.idleThreshold(from: .standard))
+            let rules = CategoryRules(context: context)
+            rules.addMissingDefaults()
+            self.rules = rules
         } catch {
             // Without a database, Tempo would seem to work but lose everything.
             fatalError("Cannot open the database: \(error)")
         }
         self.lastRefresh = clock.now
+    }
+
+    private static func idleThreshold(from defaults: UserDefaults) -> TimeInterval {
+        let seconds = defaults.double(forKey: "idleThresholdSeconds")
+        return seconds > 0 ? seconds : defaultIdleThreshold
     }
 
     private static func claimRole() -> (Role, SingleInstanceLock?) {
@@ -69,10 +87,7 @@ final class AppController {
         watcher.onResume = { [weak self] reason, app in
             guard let self else { return }
             tracker.resume(reason, activeApp: app)
-            let state = tracker.isPaused
-                ? "still paused"
-                : "→ \(tracker.current?.appName ?? "no tracked app")"
-            log("resumed: \(reason.logName), \(state)")
+            log("resumed: \(reason.logName), \(trackingState)")
             refresh()
         }
         watcher.start()
@@ -95,11 +110,41 @@ final class AppController {
         // .common: the timer keeps firing while the menu is open.
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+
+        // Checked more often than the heartbeat: coming back is only noticed
+        // here, and the seconds until then are not counted.
+        let idleTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.checkIdle()
+            }
+        }
+        RunLoop.main.add(idleTimer, forMode: .common)
+        self.idleTimer = idleTimer
+        log("idle pause after \(Int(tracker.idleThreshold)) s without input")
+    }
+
+    private func checkIdle() {
+        switch tracker.checkIdle(activeApp: watcher.frontmostApp) {
+        case .wentIdle(let lastInput):
+            log("paused: idle, last input at \(lastInput.formatted(date: .omitted, time: .standard))")
+            refresh()
+        case .cameBack:
+            log("resumed: idle, \(trackingState)")
+            refresh()
+        case nil:
+            break
+        }
+    }
+
+    private var trackingState: String {
+        tracker.isPaused ? "still paused" : "→ \(tracker.current?.appName ?? "no tracked app")"
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        idleTimer?.invalidate()
+        idleTimer = nil
         watcher.stop()
         tracker.stop()
         log("quit")
@@ -110,7 +155,9 @@ final class AppController {
         // Also hides sessions of ignored processes saved before they were ignored.
         let sessions = tracker.sessions(since: stats.calendar.startOfDay(for: lastRefresh))
             .filter { !IgnoredApps.bundleIDs.contains($0.bundleID) }
-        return stats.summary(of: stats.totalsToday(sessions: sessions, now: lastRefresh))
+        return stats.summary(
+            of: stats.totalsToday(sessions: sessions, now: lastRefresh),
+            rules: rules.all())
     }
 
     private func refresh() {
@@ -130,6 +177,7 @@ private extension PauseReason {
         case .screensaver: "screensaver"
         case .displaySleep: "display off"
         case .sessionInactive: "another user active"
+        case .idle: "idle"
         }
     }
 }

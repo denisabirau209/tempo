@@ -26,6 +26,14 @@ struct TodayMenu: View {
         let summary = controller.todaySummary()
 
         Text("Today: \(summary.total.shortText)")
+        if !summary.categories.isEmpty {
+            Text(summary.categories
+                .map { "\($0.category.name) \($0.duration.shortText)" }
+                .joined(separator: " · "))
+        }
+        if controller.tracker.isIdle {
+            Text("Paused (idle)")
+        }
         Divider()
         if summary.shown.isEmpty {
             Text("Nothing yet")
