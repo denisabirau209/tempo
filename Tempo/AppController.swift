@@ -23,6 +23,9 @@ final class AppController {
     let role: Role
     /// Changes periodically so the menu recomputes the totals.
     private(set) var lastRefresh: Date
+    /// Categories opened in the panel. Kept here rather than in the view, so
+    /// they stay open between openings of the panel while Tempo runs.
+    private(set) var expandedCategories: Set<AppCategory> = []
 
     @ObservationIgnored private let clock: AppClock
     @ObservationIgnored private let watcher = AppWatcher()
@@ -160,7 +163,17 @@ final class AppController {
             rules: rules.all())
     }
 
-    private func refresh() {
+    /// Opens a closed category in the panel, or closes an open one.
+    func toggle(_ category: AppCategory) {
+        if expandedCategories.contains(category) {
+            expandedCategories.remove(category)
+        } else {
+            expandedCategories.insert(category)
+        }
+    }
+
+    /// Recomputes the totals now (for example, when the panel opens).
+    func refresh() {
         lastRefresh = clock.now
     }
 
