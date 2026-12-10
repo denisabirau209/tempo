@@ -16,4 +16,17 @@ struct DurationFormatTests {
     func shortText(seconds: Int, expected: String) {
         #expect(Duration.seconds(seconds).shortText == expected)
     }
+
+    @Test(arguments: [
+        (7800, "+2h 10m"),
+        (-3900, "−1h 5m"),
+        (-7200, "−2h"),
+        (0, "+0m"),
+        (-59, "+0m"),
+        (59, "+0m"),
+        (-60, "−1m"),
+    ])
+    func signedShortText(seconds: Int, expected: String) {
+        #expect(Duration.seconds(seconds).signedShortText == expected)
+    }
 }

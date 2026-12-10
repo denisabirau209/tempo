@@ -12,4 +12,12 @@ extension Duration {
         if minutes == 0 { return "\(hours)h" }
         return "\(hours)h \(minutes)m"
     }
+
+    /// Like `shortText`, with a sign, for differences: "+2h 10m", "−1h 5m".
+    /// Under a minute either way is "+0m".
+    var signedShortText: String {
+        let magnitude = Duration.seconds(abs(components.seconds))
+        let sign = components.seconds <= -60 ? "−" : "+"
+        return sign + magnitude.shortText
+    }
 }

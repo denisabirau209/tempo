@@ -4,6 +4,7 @@ enum AppCategory: String, CaseIterable, Codable {
     case university
     case design
     case coding
+    case socials
     case personal
     /// Any app without a rule.
     case uncategorized
@@ -13,6 +14,7 @@ enum AppCategory: String, CaseIterable, Codable {
         case .university: "University"
         case .design: "Design"
         case .coding: "Coding"
+        case .socials: "Socials"
         case .personal: "Personal"
         case .uncategorized: "Uncategorized"
         }

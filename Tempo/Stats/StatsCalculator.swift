@@ -34,14 +34,19 @@ struct StatsCalculator {
 
     /// Today's totals (from midnight to `now`), in descending order.
     func totalsToday(sessions: [Session], now: Date) -> [AppTotal] {
-        let dayStart = calendar.startOfDay(for: now)
+        totals(sessions: sessions, from: calendar.startOfDay(for: now), to: now, now: now)
+    }
+
+    /// Totals between `from` and `to`, in descending order. Sessions are cut at
+    /// both ends, so a session that crosses midnight counts in each day only for
+    /// its part of that day. Sessions still in progress count until `now`.
+    func totals(sessions: [Session], from: Date, to: Date, now: Date) -> [AppTotal] {
         var durations: [String: Duration] = [:]
         var names: [String: String] = [:]
 
         for session in sessions {
-            // Trim anything before midnight or after `now`.
-            let start = max(session.start, dayStart)
-            let end = min(session.end ?? now, now)
+            let start = max(session.start, from)
+            let end = min(session.end ?? now, now, to)
             guard end > start else { continue }
 
             durations[session.bundleID, default: .zero] += .seconds(end.timeIntervalSince(start))

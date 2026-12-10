@@ -24,6 +24,9 @@ struct CategoryRulesTests {
         #expect(rules.category(for: "com.adobe.illustrator") == .design)
         #expect(rules.category(for: "com.apple.dt.Xcode") == .coding)
         #expect(rules.category(for: "com.apple.Terminal") == .coding)
+        #expect(rules.category(for: "com.utmapp.UTM") == .coding)
+        #expect(rules.category(for: "com.microsoft.teams2") == .university)
+        #expect(rules.category(for: "net.whatsapp.WhatsApp") == .socials)
         #expect(rules.all() == CategoryRules.defaults)
     }
 

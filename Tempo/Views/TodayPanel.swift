@@ -46,7 +46,17 @@ struct TodayPanel: View {
 
             Divider().padding(.vertical, 8)
 
-            // "This week" (stage 6) and "Launch at Login" (stage 7) go here.
+            let week = controller.weekReport()
+            // Temporary, until the weekly report has its own design.
+            Text("This week: \(week.total.shortText) (\(week.change.signedShortText) vs last week)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                // Wraps onto a second line instead of being cut off.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+
+            // "Launch at Login" (stage 7) goes here.
             PanelRow {
                 NSApplication.shared.terminate(nil)
             } label: {
@@ -150,6 +160,7 @@ private extension AppCategory {
         case .university: .blue
         case .design: .pink
         case .coding: .green
+        case .socials: .purple
         case .personal: .orange
         case .uncategorized: .gray
         }

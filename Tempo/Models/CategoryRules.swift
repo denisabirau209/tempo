@@ -8,6 +8,8 @@ final class CategoryRules {
         "com.jetbrains.CLion": .university,
         "com.jetbrains.pycharm": .university, // PyCharm (Professional and the unified edition)
         "com.jetbrains.pycharm.ce": .university, // PyCharm Community
+        "com.microsoft.teams2": .university, // Microsoft Teams (the current app)
+        "com.microsoft.teams": .university, // Microsoft Teams classic
         "com.figma.Desktop": .design,
         "com.canva.affinity": .design, // Affinity (the 2025 app that replaced Designer, Photo and Publisher)
         "com.seriflabs.affinitydesigner2": .design, // Affinity Designer 2
@@ -15,6 +17,8 @@ final class CategoryRules {
         "com.adobe.illustrator": .design,
         "com.apple.dt.Xcode": .coding,
         "com.apple.Terminal": .coding,
+        "com.utmapp.UTM": .coding,
+        "net.whatsapp.WhatsApp": .socials,
     ]
 
     private let context: ModelContext

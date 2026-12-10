@@ -155,12 +155,28 @@ final class AppController {
 
     func todaySummary() -> DaySummary {
         let stats = StatsCalculator()
-        // Also hides sessions of ignored processes saved before they were ignored.
-        let sessions = tracker.sessions(since: stats.calendar.startOfDay(for: lastRefresh))
-            .filter { !IgnoredApps.bundleIDs.contains($0.bundleID) }
+        let sessions = trackedSessions(since: stats.calendar.startOfDay(for: lastRefresh))
         return stats.summary(
             of: stats.totalsToday(sessions: sessions, now: lastRefresh),
             rules: rules.all())
+    }
+
+    /// This week so far, compared with last week up to the same moment.
+    func weekReport() -> WeekReport {
+        let weekly = WeeklyStats()
+        // From last Monday: the comparison needs last week too.
+        let since = Calendar.current.date(
+            byAdding: .day, value: -7, to: weekly.weekStart(containing: lastRefresh))!
+        return weekly.report(
+            sessions: trackedSessions(since: since),
+            weekContaining: lastRefresh,
+            now: lastRefresh,
+            rules: rules.all())
+    }
+
+    /// Also hides sessions of ignored processes saved before they were ignored.
+    private func trackedSessions(since date: Date) -> [Session] {
+        tracker.sessions(since: date).filter { !IgnoredApps.bundleIDs.contains($0.bundleID) }
     }
 
     /// Opens a closed category in the panel, or closes an open one.
