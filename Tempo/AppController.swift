@@ -20,6 +20,7 @@ final class AppController {
 
     let tracker: Tracker
     let rules: CategoryRules
+    let launchAtLogin: LaunchAtLogin
     let role: Role
     /// Changes periodically so the menu recomputes the totals.
     private(set) var lastRefresh: Date
@@ -33,8 +34,9 @@ final class AppController {
     @ObservationIgnored private var idleTimer: Timer?
     @ObservationIgnored private let lock: SingleInstanceLock?
 
-    init(clock: AppClock = SystemClock()) {
+    init(clock: AppClock = SystemClock(), loginItems: LoginItemService = SystemLoginItemService()) {
         self.clock = clock
+        self.launchAtLogin = LaunchAtLogin(service: loginItems, appPath: Bundle.main.bundlePath)
         (role, lock) = Self.claimRole()
         do {
             // Only the tracking copy opens the real database. The lock is taken
@@ -97,6 +99,7 @@ final class AppController {
 
         let saved = tracker.sessions(since: Calendar.current.startOfDay(for: clock.now))
         log("sessions already saved today: \(saved.count)")
+        log("launch at login: \(launchAtLogin.state), running from \(Bundle.main.bundlePath)")
 
         // Notifications only arrive on changes, so we ask for the first app ourselves.
         if let app = watcher.frontmostApp {

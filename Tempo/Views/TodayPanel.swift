@@ -56,7 +56,8 @@ struct TodayPanel: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
 
-            // "Launch at Login" (stage 7) goes here.
+            LaunchAtLoginRows(launchAtLogin: controller.launchAtLogin)
+
             PanelRow {
                 NSApplication.shared.terminate(nil)
             } label: {
@@ -68,8 +69,44 @@ struct TodayPanel: View {
         }
         .padding(12)
         .frame(width: 280)
-        // The totals refresh every 15 seconds; opening the panel shouldn't wait for that.
-        .onAppear { controller.refresh() }
+        .onAppear {
+            // The totals refresh every 15 seconds; opening the panel shouldn't wait for that.
+            controller.refresh()
+            // The setting may have been changed in System Settings meanwhile.
+            controller.launchAtLogin.refresh()
+        }
+    }
+}
+
+/// "Launch at Login" with a checkmark, and what to do if macOS needs approval.
+private struct LaunchAtLoginRows: View {
+    let launchAtLogin: LaunchAtLogin
+
+    var body: some View {
+        PanelRow(action: launchAtLogin.toggle) {
+            Text("Launch at Login")
+            Spacer()
+            Image(systemName: "checkmark")
+                .font(.callout.weight(.semibold))
+                .opacity(launchAtLogin.isChecked ? 1 : 0)
+        }
+
+        if let note = launchAtLogin.note {
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(launchAtLogin.needsApproval || launchAtLogin.errorMessage != nil
+                                 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+        }
+
+        if launchAtLogin.needsApproval {
+            PanelRow(action: launchAtLogin.openLoginItemsSettings) {
+                Text("Open Login Items Settings…")
+                Spacer()
+            }
+        }
     }
 }
 

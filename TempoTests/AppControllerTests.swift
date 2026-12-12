@@ -4,7 +4,7 @@ import Testing
 @MainActor
 struct AppControllerTests {
     // Under tests, AppController uses an in-memory database and tracks nothing.
-    let controller = AppController(clock: FakeClock(time(10)))
+    let controller = AppController(clock: FakeClock(time(10)), loginItems: FakeLoginItemService())
 
     @Test func categoriesStartClosed() {
         #expect(controller.expandedCategories.isEmpty)
